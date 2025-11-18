@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mustzee/k8s-manager/internal/k8s"
+	"github.com/mustzee/k8s-manager/pkg/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -83,23 +84,52 @@ func monitorContinuous(ctx context.Context, client *k8s.Client) error {
 
 func displayPods(pods []k8s.PodInfo) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSTATUS\tREADY\tRESTARTS\tAGE\tNODE")
+
+	// Header with colors
+	fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
+		ui.Bold_("NAME"),
+		ui.Bold_("STATUS"),
+		ui.Bold_("READY"),
+		ui.Bold_("RESTARTS"),
+		ui.Bold_("AGE"),
+		ui.Bold_("NODE"),
+	)
 	fmt.Fprintln(w, "----\t------\t-----\t--------\t---\t----")
 
+	runningCount := 0
 	for _, pod := range pods {
+		if pod.Status == "Running" {
+			runningCount++
+		}
+
 		age := time.Since(pod.CreationTime).Round(time.Second)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\n",
+
+		// Color status
+		statusColored := ui.StatusColor(pod.Status)
+
+		// Color restarts (red if > 0)
+		restartsStr := fmt.Sprintf("%d", pod.Restarts)
+		if pod.Restarts > 0 {
+			restartsStr = ui.Red_(restartsStr)
+		}
+
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
 			pod.Name,
-			pod.Status,
+			statusColored,
 			pod.Ready,
-			pod.Restarts,
+			restartsStr,
 			formatAge(age),
 			pod.Node,
 		)
 	}
 
 	w.Flush()
-	fmt.Printf("\nTotal pods: %d\n", len(pods))
+	fmt.Printf("\n%s Total: %d | %s Running: %d\n",
+		ui.IconPod,
+		len(pods),
+		ui.Green_("●"),
+		runningCount,
+	)
 }
 
 func formatAge(d time.Duration) string {

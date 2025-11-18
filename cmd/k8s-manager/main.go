@@ -13,7 +13,7 @@ var rootCmd = &cobra.Command{
 	Short: "A powerful Kubernetes management CLI tool",
 	Long: `k8s-manager is a CLI tool for managing Kubernetes clusters.
 It provides advanced monitoring, auto-scaling, log analysis, and resource reporting.`,
-	Version: "0.1.0",
+	Version: "0.2.0",
 }
 
 func init() {
@@ -22,6 +22,11 @@ func init() {
 	rootCmd.AddCommand(commands.LogsCmd)
 	rootCmd.AddCommand(commands.ReportCmd)
 	rootCmd.AddCommand(commands.ScaleCmd)
+	rootCmd.AddCommand(commands.EventsCmd)
+	rootCmd.AddCommand(commands.HPACmd)
+	rootCmd.AddCommand(commands.HealthCmd)
+	rootCmd.AddCommand(commands.ContextCmd)
+	rootCmd.AddCommand(commands.ConfigCmd)
 }
 
 func main() {
