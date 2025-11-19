@@ -2,6 +2,53 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2025-11-19
+
+### Added
+- **Deployment Management**: Comprehensive deployment rollout control
+  - `k8s-manager deploy list` - List all deployments with status
+  - `k8s-manager deploy status` - Show detailed rollout status
+  - `k8s-manager deploy history` - View rollout history
+  - `k8s-manager deploy restart` - Restart deployments
+  - `k8s-manager deploy undo` - Undo last rollout
+  - `k8s-manager deploy rollback` - Rollback to specific revision
+  - Colored status indicators for deployment health
+
+- **Service Management**: Service discovery and management
+  - `k8s-manager service list` - List all services
+  - `k8s-manager service describe` - Get detailed service information
+  - Display ClusterIP, ExternalIP, ports, and endpoints
+  - Color-coded service types (LoadBalancer, NodePort, ClusterIP)
+
+- **ConfigMap Management**: Configuration management
+  - `k8s-manager configmap list` - List all ConfigMaps
+  - `k8s-manager configmap get` - View ConfigMap data
+  - `k8s-manager configmap delete` - Delete ConfigMaps
+  - Display data keys and values
+
+- **Secret Management**: Secure secret handling
+  - `k8s-manager secret list` - List all secrets
+  - `k8s-manager secret get` - View secret details (values hidden by default)
+  - `k8s-manager secret delete` - Delete secrets
+  - `--show-values` flag to reveal secret data (use with caution)
+  - Base64 decoded values when displayed
+
+### Changed
+- Updated version to 0.3.0
+- Enhanced deployment scaling to work with new deployment management
+- Improved table formatting across all list commands
+- Better error messages for resource operations
+
+### Technical
+- Extended `k8s.Client` with 15+ new methods:
+  - Deployment: ListDeployments, GetDeploymentStatus, GetDeploymentHistory, RestartDeployment, UndoDeployment, RollbackDeployment
+  - Service: ListServices, GetService
+  - ConfigMap: ListConfigMaps, GetConfigMap, DeleteConfigMap
+  - Secret: ListSecrets, GetSecret, DeleteSecret
+- Added new data types: DeploymentInfo, DeploymentStatus, ServiceInfo, ServiceDetail, ConfigMapInfo, SecretInfo, etc.
+- Improved code organization with dedicated command files
+- Added helper functions for formatting and display
+
 ## [0.2.0] - 2025-11-18
 
 ### Added

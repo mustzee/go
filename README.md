@@ -22,6 +22,12 @@ A powerful Kubernetes management CLI tool built with Go.
 - ✅ Colored terminal output for better readability
 - ✅ Configuration profiles for different environments
 
+### New in v0.3.0 🎉
+- 🚀 **Deployment Management**: Full rollout control (status, history, restart, undo, rollback)
+- 🌐 **Service Management**: List and describe services with endpoint information
+- 📦 **ConfigMap Management**: View, list, and delete ConfigMaps
+- 🔐 **Secret Management**: Secure secret handling with optional value display
+
 ## 📦 Installation
 
 ### Prerequisites
@@ -53,6 +59,9 @@ k8s-manager config init
 # Check cluster health
 k8s-manager health
 
+# List deployments
+k8s-manager deploy list
+
 # Monitor pods with colors and auto-refresh
 k8s-manager monitor -w -r 3
 
@@ -64,6 +73,70 @@ k8s-manager hpa create my-deployment --min 2 --max 10 --cpu-percent 75
 ```
 
 ## 📖 Usage Guide
+
+### Deployment Management
+
+```bash
+# List all deployments
+k8s-manager deploy list -n production
+
+# Show rollout status
+k8s-manager deploy status my-app
+
+# View rollout history
+k8s-manager deploy history my-app
+
+# Restart deployment (rolling restart)
+k8s-manager deploy restart my-app
+
+# Undo last rollout
+k8s-manager deploy undo my-app
+
+# Rollback to specific revision
+k8s-manager deploy rollback my-app --revision 3
+```
+
+### Service Management
+
+```bash
+# List all services
+k8s-manager service list
+
+# Describe a service
+k8s-manager service describe my-service
+
+# List services in specific namespace
+k8s-manager service list -n kube-system
+```
+
+### ConfigMap Management
+
+```bash
+# List all ConfigMaps
+k8s-manager configmap list
+
+# Get ConfigMap details
+k8s-manager configmap get my-config
+
+# Delete a ConfigMap
+k8s-manager configmap delete my-config
+```
+
+### Secret Management
+
+```bash
+# List all secrets
+k8s-manager secret list
+
+# Get secret details (values hidden)
+k8s-manager secret get my-secret
+
+# Show secret values (use with caution!)
+k8s-manager secret get my-secret --show-values
+
+# Delete a secret
+k8s-manager secret delete my-secret
+```
 
 ### Monitor Pods
 
@@ -191,17 +264,21 @@ k8s-manager report -n kube-system
 
 ## 📚 Command Reference
 
-| Command | Description | Key Flags |
-|---------|-------------|-----------|
-| `monitor` | Monitor pod and service status | `-n, --namespace`, `-w, --watch`, `-r, --refresh` |
-| `events` | Monitor Kubernetes events | `-n, --namespace`, `-w, --watch`, `--types`, `--since` |
-| `hpa` | Manage HPAs | `list`, `create`, `delete` subcommands |
-| `health` | Cluster health diagnostics | `-v, --verbose` |
-| `context` | Manage kubectl contexts | `list`, `use`, `current` subcommands |
-| `config` | Manage configuration | `init`, `view` subcommands |
-| `logs` | Collect and analyze pod logs | `-n, --namespace`, `-f, --follow`, `-t, --tail` |
+| Command | Description | Key Subcommands |
+|---------|-------------|-----------------|
+| `deploy` | Manage deployments | `list`, `status`, `history`, `restart`, `undo`, `rollback` |
+| `service` | Manage services | `list`, `describe` |
+| `configmap` | Manage ConfigMaps | `list`, `get`, `delete` |
+| `secret` | Manage secrets | `list`, `get`, `delete` (with `--show-values`) |
+| `monitor` | Monitor pod status | `-n, --namespace`, `-w, --watch`, `-r, --refresh` |
+| `events` | Monitor events | `-n, --namespace`, `-w, --watch`, `--types`, `--since` |
+| `hpa` | Manage HPAs | `list`, `create`, `delete` |
+| `health` | Cluster health | `-v, --verbose` |
+| `context` | Manage contexts | `list`, `use`, `current` |
+| `config` | Manage configuration | `init`, `view` |
+| `logs` | Collect pod logs | `-n, --namespace`, `-f, --follow`, `-t, --tail` |
 | `scale` | Scale deployments | `-n, --namespace`, `-r, --replicas` |
-| `report` | Generate resource reports | `-n, --namespace` |
+| `report` | Generate reports | `-n, --namespace` |
 
 ## 🏗️ Development
 
@@ -210,14 +287,26 @@ k8s-manager report -n kube-system
 ```
 k8s-manager/
 ├── cmd/
-│   └── k8s-manager/      # Main entry point
+│   └── k8s-manager/      # Main entry point (v0.3.0)
 ├── internal/
-│   ├── commands/         # CLI commands (monitor, events, hpa, etc.)
-│   └── k8s/             # Kubernetes client wrapper
-├── pkg/
-│   ├── config/          # Configuration management
-│   └── ui/              # Terminal UI utilities (colors, icons)
-└── go.mod
+│   ├── commands/         # CLI commands (13 commands)
+│   │   ├── monitor.go
+│   │   ├── deploy.go      # NEW: Deployment management
+│   │   ├── service.go     # NEW: Service management
+│   │   ├── configmap.go   # NEW: ConfigMap management
+│   │   ├── secret.go      # NEW: Secret management
+│   │   ├── events.go
+│   │   ├── hpa.go
+│   │   ├── health.go
+│   │   ├── context.go
+│   │   ├── config.go
+│   │   ├── logs.go
+│   │   ├── scale.go
+│   │   └── report.go
+│   └── k8s/             # Kubernetes client wrapper (1000+ lines)
+└── pkg/
+    ├── config/          # Configuration management
+    └── ui/              # Terminal UI utilities
 ```
 
 ### Building
@@ -252,15 +341,23 @@ make clean
 - [x] Config file support (.k8smrc)
 - [x] Colored terminal output
 - [x] Health check system
+- [x] Deployment rollout management
+- [x] Service discovery and management
+- [x] ConfigMap/Secret management
+
+### In Progress 🔨
+- [ ] Metrics visualization with real metrics-server data
+- [ ] Port-forward functionality
+- [ ] Interactive TUI mode
 
 ### Planned 🔜
-- [ ] Metrics visualization with charts (TUI)
 - [ ] Resource quota management
 - [ ] Custom alerting rules (Slack, Discord webhooks)
-- [ ] Deployment rollout management
 - [ ] RBAC analysis and recommendations
 - [ ] Plugin system
-- [ ] Interactive mode (TUI dashboard)
+- [ ] Namespace management
+- [ ] StatefulSet and DaemonSet management
+- [ ] Backup and restore functionality
 
 ## 🤝 Contributing
 
@@ -285,4 +382,4 @@ MIT License - see LICENSE file for details
 
 ---
 
-Built with ❤️ using Go and Kubernetes client-go | Version 0.2.0
+Built with ❤️ using Go and Kubernetes client-go | Version 0.3.0

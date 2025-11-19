@@ -79,6 +79,108 @@ type ContextInfo struct {
 	User    string
 }
 
+// DeploymentInfo contains deployment information
+type DeploymentInfo struct {
+	Name              string
+	Namespace         string
+	Replicas          int32
+	ReadyReplicas     int32
+	UpdatedReplicas   int32
+	AvailableReplicas int32
+	CreationTime      time.Time
+}
+
+// DeploymentStatus contains detailed deployment status
+type DeploymentStatus struct {
+	Name              string
+	Replicas          int32
+	ReadyReplicas     int32
+	UpdatedReplicas   int32
+	AvailableReplicas int32
+	Conditions        []DeploymentCondition
+	Strategy          string
+	MaxUnavailable    string
+	MaxSurge          string
+}
+
+// DeploymentCondition contains deployment condition
+type DeploymentCondition struct {
+	Type    string
+	Status  string
+	Reason  string
+	Message string
+}
+
+// RevisionInfo contains revision history information
+type RevisionInfo struct {
+	Revision     int64
+	ChangeCause  string
+	CreationTime time.Time
+}
+
+// ServiceInfo contains service information
+type ServiceInfo struct {
+	Name         string
+	Namespace    string
+	Type         string
+	ClusterIP    string
+	ExternalIP   string
+	Ports        string
+	CreationTime time.Time
+}
+
+// ServiceDetail contains detailed service information
+type ServiceDetail struct {
+	Name       string
+	Namespace  string
+	Type       string
+	ClusterIP  string
+	ExternalIP string
+	Ports      []ServicePort
+	Selector   map[string]string
+	Endpoints  string
+}
+
+// ServicePort contains service port information
+type ServicePort struct {
+	Name     string
+	Port     int32
+	NodePort int32
+	Protocol string
+}
+
+// ConfigMapInfo contains configmap information
+type ConfigMapInfo struct {
+	Name         string
+	Namespace    string
+	DataCount    int
+	CreationTime time.Time
+}
+
+// ConfigMapDetail contains detailed configmap information
+type ConfigMapDetail struct {
+	Name      string
+	Namespace string
+	Data      map[string]string
+}
+
+// SecretInfo contains secret information
+type SecretInfo struct {
+	Name         string
+	Namespace    string
+	Type         string
+	DataCount    int
+	CreationTime time.Time
+}
+
+// SecretDetail contains detailed secret information
+type SecretDetail struct {
+	Name      string
+	Namespace string
+	Type      string
+	Data      map[string]string
+}
+
 // NewClient creates a new Kubernetes client
 func NewClient() (*Client, error) {
 	// Use kubeconfig from home directory
@@ -474,4 +576,415 @@ func (c *Client) SwitchContext(contextName string) error {
 	}
 
 	return nil
+}
+
+// ListDeployments lists all deployments in a namespace
+func (c *Client) ListDeployments(ctx context.Context, namespace string) ([]DeploymentInfo, error) {
+	deployments, err := c.clientset.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list deployments: %w", err)
+	}
+
+	var deployInfos []DeploymentInfo
+	for _, deploy := range deployments.Items {
+		replicas := int32(0)
+		if deploy.Spec.Replicas != nil {
+			replicas = *deploy.Spec.Replicas
+		}
+
+		deployInfo := DeploymentInfo{
+			Name:              deploy.Name,
+			Namespace:         deploy.Namespace,
+			Replicas:          replicas,
+			ReadyReplicas:     deploy.Status.ReadyReplicas,
+			UpdatedReplicas:   deploy.Status.UpdatedReplicas,
+			AvailableReplicas: deploy.Status.AvailableReplicas,
+			CreationTime:      deploy.CreationTimestamp.Time,
+		}
+		deployInfos = append(deployInfos, deployInfo)
+	}
+
+	return deployInfos, nil
+}
+
+// GetDeploymentStatus gets detailed status of a deployment
+func (c *Client) GetDeploymentStatus(ctx context.Context, namespace, name string) (*DeploymentStatus, error) {
+	deploy, err := c.clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get deployment: %w", err)
+	}
+
+	replicas := int32(0)
+	if deploy.Spec.Replicas != nil {
+		replicas = *deploy.Spec.Replicas
+	}
+
+	var conditions []DeploymentCondition
+	for _, cond := range deploy.Status.Conditions {
+		conditions = append(conditions, DeploymentCondition{
+			Type:    string(cond.Type),
+			Status:  string(cond.Status),
+			Reason:  cond.Reason,
+			Message: cond.Message,
+		})
+	}
+
+	strategy := string(deploy.Spec.Strategy.Type)
+	maxUnavailable := "N/A"
+	maxSurge := "N/A"
+
+	if deploy.Spec.Strategy.RollingUpdate != nil {
+		if deploy.Spec.Strategy.RollingUpdate.MaxUnavailable != nil {
+			maxUnavailable = deploy.Spec.Strategy.RollingUpdate.MaxUnavailable.String()
+		}
+		if deploy.Spec.Strategy.RollingUpdate.MaxSurge != nil {
+			maxSurge = deploy.Spec.Strategy.RollingUpdate.MaxSurge.String()
+		}
+	}
+
+	status := &DeploymentStatus{
+		Name:              deploy.Name,
+		Replicas:          replicas,
+		ReadyReplicas:     deploy.Status.ReadyReplicas,
+		UpdatedReplicas:   deploy.Status.UpdatedReplicas,
+		AvailableReplicas: deploy.Status.AvailableReplicas,
+		Conditions:        conditions,
+		Strategy:          strategy,
+		MaxUnavailable:    maxUnavailable,
+		MaxSurge:          maxSurge,
+	}
+
+	return status, nil
+}
+
+// GetDeploymentHistory gets rollout history of a deployment
+func (c *Client) GetDeploymentHistory(ctx context.Context, namespace, name string) ([]RevisionInfo, error) {
+	// Get ReplicaSets owned by this deployment
+	rsList, err := c.clientset.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list replicasets: %w", err)
+	}
+
+	// Get deployment to find owner UID
+	deploy, err := c.clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get deployment: %w", err)
+	}
+
+	var revisions []RevisionInfo
+	for _, rs := range rsList.Items {
+		// Check if ReplicaSet is owned by this deployment
+		isOwned := false
+		for _, owner := range rs.OwnerReferences {
+			if owner.UID == deploy.UID {
+				isOwned = true
+				break
+			}
+		}
+
+		if !isOwned {
+			continue
+		}
+
+		// Get revision number from annotation
+		revisionStr, ok := rs.Annotations["deployment.kubernetes.io/revision"]
+		if !ok {
+			continue
+		}
+
+		var revision int64
+		fmt.Sscanf(revisionStr, "%d", &revision)
+
+		changeCause := rs.Annotations["kubernetes.io/change-cause"]
+
+		revisions = append(revisions, RevisionInfo{
+			Revision:     revision,
+			ChangeCause:  changeCause,
+			CreationTime: rs.CreationTimestamp.Time,
+		})
+	}
+
+	// Sort by revision number
+	for i := 0; i < len(revisions); i++ {
+		for j := i + 1; j < len(revisions); j++ {
+			if revisions[i].Revision > revisions[j].Revision {
+				revisions[i], revisions[j] = revisions[j], revisions[i]
+			}
+		}
+	}
+
+	return revisions, nil
+}
+
+// RestartDeployment restarts a deployment by adding a restart annotation
+func (c *Client) RestartDeployment(ctx context.Context, namespace, name string) error {
+	deploy, err := c.clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to get deployment: %w", err)
+	}
+
+	if deploy.Spec.Template.Annotations == nil {
+		deploy.Spec.Template.Annotations = make(map[string]string)
+	}
+
+	deploy.Spec.Template.Annotations["kubectl.kubernetes.io/restartedAt"] = time.Now().Format(time.RFC3339)
+
+	_, err = c.clientset.AppsV1().Deployments(namespace).Update(ctx, deploy, metav1.UpdateOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to restart deployment: %w", err)
+	}
+
+	return nil
+}
+
+// UndoDeployment rolls back to the previous revision
+func (c *Client) UndoDeployment(ctx context.Context, namespace, name string) error {
+	// Get deployment
+	deploy, err := c.clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to get deployment: %w", err)
+	}
+
+	// Add rollback annotation
+	if deploy.Annotations == nil {
+		deploy.Annotations = make(map[string]string)
+	}
+	deploy.Annotations["deployment.kubernetes.io/rollback-to"] = "0" // 0 means previous revision
+
+	_, err = c.clientset.AppsV1().Deployments(namespace).Update(ctx, deploy, metav1.UpdateOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to undo deployment: %w", err)
+	}
+
+	return nil
+}
+
+// RollbackDeployment rolls back to a specific revision
+func (c *Client) RollbackDeployment(ctx context.Context, namespace, name string, revision int64) error {
+	deploy, err := c.clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to get deployment: %w", err)
+	}
+
+	// Add rollback annotation
+	if deploy.Annotations == nil {
+		deploy.Annotations = make(map[string]string)
+	}
+	deploy.Annotations["deployment.kubernetes.io/rollback-to"] = fmt.Sprintf("%d", revision)
+
+	_, err = c.clientset.AppsV1().Deployments(namespace).Update(ctx, deploy, metav1.UpdateOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to rollback deployment: %w", err)
+	}
+
+	return nil
+}
+
+// ListServices lists all services in a namespace
+func (c *Client) ListServices(ctx context.Context, namespace string) ([]ServiceInfo, error) {
+	services, err := c.clientset.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list services: %w", err)
+	}
+
+	var serviceInfos []ServiceInfo
+	for _, svc := range services.Items {
+		ports := formatServicePorts(svc.Spec.Ports)
+		externalIP := ""
+		
+		if svc.Spec.Type == corev1.ServiceTypeLoadBalancer {
+			if len(svc.Status.LoadBalancer.Ingress) > 0 {
+				externalIP = svc.Status.LoadBalancer.Ingress[0].IP
+				if externalIP == "" {
+					externalIP = svc.Status.LoadBalancer.Ingress[0].Hostname
+				}
+			}
+		} else if svc.Spec.Type == corev1.ServiceTypeNodePort {
+			externalIP = "<nodes>"
+		}
+
+		serviceInfo := ServiceInfo{
+			Name:         svc.Name,
+			Namespace:    svc.Namespace,
+			Type:         string(svc.Spec.Type),
+			ClusterIP:    svc.Spec.ClusterIP,
+			ExternalIP:   externalIP,
+			Ports:        ports,
+			CreationTime: svc.CreationTimestamp.Time,
+		}
+		serviceInfos = append(serviceInfos, serviceInfo)
+	}
+
+	return serviceInfos, nil
+}
+
+// GetService gets detailed information about a service
+func (c *Client) GetService(ctx context.Context, namespace, name string) (*ServiceDetail, error) {
+	svc, err := c.clientset.CoreV1().Services(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get service: %w", err)
+	}
+
+	var ports []ServicePort
+	for _, port := range svc.Spec.Ports {
+		ports = append(ports, ServicePort{
+			Name:     port.Name,
+			Port:     port.Port,
+			NodePort: port.NodePort,
+			Protocol: string(port.Protocol),
+		})
+	}
+
+	externalIP := ""
+	if svc.Spec.Type == corev1.ServiceTypeLoadBalancer {
+		if len(svc.Status.LoadBalancer.Ingress) > 0 {
+			externalIP = svc.Status.LoadBalancer.Ingress[0].IP
+			if externalIP == "" {
+				externalIP = svc.Status.LoadBalancer.Ingress[0].Hostname
+			}
+		}
+	}
+
+	// Get endpoints
+	endpoints, _ := c.clientset.CoreV1().Endpoints(namespace).Get(ctx, name, metav1.GetOptions{})
+	endpointStr := "<none>"
+	if endpoints != nil && len(endpoints.Subsets) > 0 {
+		count := 0
+		for _, subset := range endpoints.Subsets {
+			count += len(subset.Addresses)
+		}
+		endpointStr = fmt.Sprintf("%d endpoint(s)", count)
+	}
+
+	detail := &ServiceDetail{
+		Name:       svc.Name,
+		Namespace:  svc.Namespace,
+		Type:       string(svc.Spec.Type),
+		ClusterIP:  svc.Spec.ClusterIP,
+		ExternalIP: externalIP,
+		Ports:      ports,
+		Selector:   svc.Spec.Selector,
+		Endpoints:  endpointStr,
+	}
+
+	return detail, nil
+}
+
+// ListConfigMaps lists all configmaps in a namespace
+func (c *Client) ListConfigMaps(ctx context.Context, namespace string) ([]ConfigMapInfo, error) {
+	configmaps, err := c.clientset.CoreV1().ConfigMaps(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list configmaps: %w", err)
+	}
+
+	var configMapInfos []ConfigMapInfo
+	for _, cm := range configmaps.Items {
+		configMapInfo := ConfigMapInfo{
+			Name:         cm.Name,
+			Namespace:    cm.Namespace,
+			DataCount:    len(cm.Data),
+			CreationTime: cm.CreationTimestamp.Time,
+		}
+		configMapInfos = append(configMapInfos, configMapInfo)
+	}
+
+	return configMapInfos, nil
+}
+
+// GetConfigMap gets detailed information about a configmap
+func (c *Client) GetConfigMap(ctx context.Context, namespace, name string) (*ConfigMapDetail, error) {
+	cm, err := c.clientset.CoreV1().ConfigMaps(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get configmap: %w", err)
+	}
+
+	detail := &ConfigMapDetail{
+		Name:      cm.Name,
+		Namespace: cm.Namespace,
+		Data:      cm.Data,
+	}
+
+	return detail, nil
+}
+
+// DeleteConfigMap deletes a configmap
+func (c *Client) DeleteConfigMap(ctx context.Context, namespace, name string) error {
+	err := c.clientset.CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to delete configmap: %w", err)
+	}
+	return nil
+}
+
+// ListSecrets lists all secrets in a namespace
+func (c *Client) ListSecrets(ctx context.Context, namespace string) ([]SecretInfo, error) {
+	secrets, err := c.clientset.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list secrets: %w", err)
+	}
+
+	var secretInfos []SecretInfo
+	for _, secret := range secrets.Items {
+		secretInfo := SecretInfo{
+			Name:         secret.Name,
+			Namespace:    secret.Namespace,
+			Type:         string(secret.Type),
+			DataCount:    len(secret.Data),
+			CreationTime: secret.CreationTimestamp.Time,
+		}
+		secretInfos = append(secretInfos, secretInfo)
+	}
+
+	return secretInfos, nil
+}
+
+// GetSecret gets detailed information about a secret
+func (c *Client) GetSecret(ctx context.Context, namespace, name string) (*SecretDetail, error) {
+	secret, err := c.clientset.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get secret: %w", err)
+	}
+
+	data := make(map[string]string)
+	for key, value := range secret.Data {
+		data[key] = string(value)
+	}
+
+	detail := &SecretDetail{
+		Name:      secret.Name,
+		Namespace: secret.Namespace,
+		Type:      string(secret.Type),
+		Data:      data,
+	}
+
+	return detail, nil
+}
+
+// DeleteSecret deletes a secret
+func (c *Client) DeleteSecret(ctx context.Context, namespace, name string) error {
+	err := c.clientset.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to delete secret: %w", err)
+	}
+	return nil
+}
+
+// Helper function to format service ports
+func formatServicePorts(ports []corev1.ServicePort) string {
+	if len(ports) == 0 {
+		return "<none>"
+	}
+
+	result := ""
+	for i, port := range ports {
+		if i > 0 {
+			result += ","
+		}
+		if port.NodePort > 0 {
+			result += fmt.Sprintf("%d:%d/%s", port.Port, port.NodePort, port.Protocol)
+		} else {
+			result += fmt.Sprintf("%d/%s", port.Port, port.Protocol)
+		}
+	}
+	return result
 }
